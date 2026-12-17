@@ -78,6 +78,7 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
   const bestPlayerExportRef = useRef(null)
   const [exporting, setExporting] = useState(false)
   const [logoDataUrls, setLogoDataUrls] = useState({}) // teamId → base64 data URL
+  const [activeExport, setActiveExport] = useState(null) // "table" | "boot" | "best" | null — card is shown on-screen while captured (like Fixtures export)
   const [logoByName, setLogoByName]     = useState({}) // teamName → base64 data URL
 
   // Pre-fetch a single image as a base64 data URL (bypasses CORS taint in canvas)
@@ -103,13 +104,15 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
   async function loadTeamLogos() {
     const entries = await Promise.all(
       teams.map(async t => {
+        let src = null
+        // Same source the Fixtures export uses (works for every team)
         try {
-          let src = t.logoUrl
-          if (!src) {
-            const r = await teamsApi.logo(t.id)
-            src = r?.logoUrl
-          }
-          if (!src) return null
+          const r = await teamsApi.logo(t.id)
+          src = r?.logoUrl || null
+        } catch { /* fall through to list value */ }
+        if (!src) src = t.logoUrl || null
+        if (!src) return null
+        try {
           const data = src.startsWith("data:") ? src : await fetchAsDataUrl(src)
           return data ? [t, data] : null
         } catch { return null }
@@ -134,13 +137,15 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
         img.complete ? Promise.resolve() : new Promise(res => { img.onload = img.onerror = res })
       )
     )
-    await toPng(el, { cacheBust: true, pixelRatio: 2 })
-    return toPng(el, { cacheBust: true, pixelRatio: 2 })
+    const opts = { cacheBust: true, pixelRatio: 2, width: el.scrollWidth, height: el.scrollHeight }
+    await toPng(el, opts)
+    return toPng(el, opts)
   }
 
-  async function runExport(ref, filename) {
+  async function runExport(ref, filename, key) {
     if (!ref.current || exporting) return
     setExporting(true)
+    setActiveExport(key)
     try {
       await loadTeamLogos()
       const dataUrl = await captureCard(ref.current)
@@ -152,12 +157,13 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
       console.error("Export failed", e)
     } finally {
       setExporting(false)
+      setActiveExport(null)
     }
   }
 
-  const handleExport           = () => runExport(exportRef,           "Auction Tour - Points Table.png")
-  const handleGoldenBootExport = () => runExport(goldenBootExportRef, "Auction Tour - Golden Boot.png")
-  const handleBestPlayerExport = () => runExport(bestPlayerExportRef, "Auction Tour - Best Players.png")
+  const handleExport           = () => runExport(exportRef,           "Auction Tour - Points Table.png", "table")
+  const handleGoldenBootExport = () => runExport(goldenBootExportRef, "Auction Tour - Golden Boot.png", "boot")
+  const handleBestPlayerExport = () => runExport(bestPlayerExportRef, "Auction Tour - Best Players.png", "best")
 
   // Group fixtures by round number; also derive which leg each round belongs to
   // (leg 1 = first half, leg 2 = return leg).  When the leg column is missing
@@ -200,7 +206,7 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
   return (
     <div className="card overflow-hidden">
       {/* Hidden export card — Points Table */}
-      <div style={{ position: "fixed", top: -9999, left: -9999, width: 520 }}>
+      <div style={{ position: "fixed", top: 0, left: activeExport === "table" ? 0 : -9999, width: 520, zIndex: activeExport === "table" ? 9999 : -1, opacity: activeExport === "table" ? 1 : 0, pointerEvents: "none" }}>
         <div ref={exportRef} style={{ background: "#0f1923", padding: 24, fontFamily: "sans-serif", borderRadius: 12 }}>
           <div style={{ borderBottom: "1px solid rgba(255,255,255,0.1)", paddingBottom: 14, marginBottom: 16, display: "flex", alignItems: "center", gap: 12 }}>
             <img src={teamLeagueTrophy} alt="Trophy" style={{ width: 40, height: 40, objectFit: "contain", flexShrink: 0 }} />
@@ -234,7 +240,7 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
                 <span style={{ color: i < 5 ? "#34d399" : "#64748b", fontSize: 12, fontWeight: 600, textAlign: "center" }}>{team.position}</span>
                 <div style={{ display: "flex", alignItems: "center", gap: 7, overflow: "hidden" }}>
                   {logoSrc ? (
-                    <img src={logoSrc} alt="" style={{ width: 22, height: 22, borderRadius: 4, objectFit: "cover", flexShrink: 0 }} />
+                    <img src={logoSrc} alt="" style={{ width: 22, height: 22, borderRadius: 4, objectFit: "contain", flexShrink: 0 }} />
                   ) : (
                     <div style={{ width: 22, height: 22, borderRadius: 4, background: "rgba(255,255,255,0.08)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                       <span style={{ color: "#64748b", fontSize: 9, fontWeight: 700 }}>{team.name?.slice(0, 2).toUpperCase()}</span>
@@ -258,7 +264,7 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
       </div>
 
       {/* Hidden export card — Golden Boot */}
-      <div style={{ position: "fixed", top: -9999, left: -9999, width: 480 }}>
+      <div style={{ position: "fixed", top: 0, left: activeExport === "boot" ? 0 : -9999, width: 480, zIndex: activeExport === "boot" ? 9999 : -1, opacity: activeExport === "boot" ? 1 : 0, pointerEvents: "none" }}>
         <div ref={goldenBootExportRef} style={{ background: "#0f1923", padding: 24, fontFamily: "sans-serif", borderRadius: 12 }}>
           <div style={{ borderBottom: "1px solid rgba(255,255,255,0.1)", paddingBottom: 14, marginBottom: 16, display: "flex", alignItems: "center", gap: 12 }}>
             <img src={goldenBoot} alt="Golden Boot" style={{ width: 40, height: 40, objectFit: "contain", flexShrink: 0 }} />
@@ -274,7 +280,7 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
                 <span style={{ color: isFirst ? "#fbbf24" : "#64748b", fontSize: 13, fontWeight: 700, width: 24, textAlign: "center", flexShrink: 0 }}>{idx + 1}</span>
                 <span style={{ color: isFirst ? "#ffffff" : "#e2e8f0", fontSize: 13, fontWeight: 600, flex: 1 }}>{scorer.name}</span>
                 <span style={{ display: "flex", alignItems: "center", gap: 6, color: "#94a3b8", fontSize: 11 }}>
-                  {logoByName[scorer.team] && <img src={logoByName[scorer.team]} alt="" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "cover", flexShrink: 0 }} />}
+                  {logoByName[scorer.team] && <img src={logoByName[scorer.team]} alt="" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "contain", flexShrink: 0 }} />}
                   {scorer.team ?? "—"}
                 </span>
                 <span style={{ color: isFirst ? "#34d399" : "#ffffff", fontSize: 14, fontWeight: 800, minWidth: 28, textAlign: "right" }}>{scorer.goals}</span>
@@ -286,7 +292,7 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
       </div>
 
       {/* Hidden export card — Best Players */}
-      <div style={{ position: "fixed", top: -9999, left: -9999, width: 480 }}>
+      <div style={{ position: "fixed", top: 0, left: activeExport === "best" ? 0 : -9999, width: 480, zIndex: activeExport === "best" ? 9999 : -1, opacity: activeExport === "best" ? 1 : 0, pointerEvents: "none" }}>
         <div ref={bestPlayerExportRef} style={{ background: "#0f1923", padding: 24, fontFamily: "sans-serif", borderRadius: 12 }}>
           <div style={{ borderBottom: "1px solid rgba(255,255,255,0.1)", paddingBottom: 14, marginBottom: 16, display: "flex", alignItems: "center", gap: 12 }}>
             <div style={{ width: 40, height: 40, background: "rgba(52,211,153,0.15)", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -304,7 +310,7 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
                 <span style={{ color: isFirst ? "#34d399" : "#64748b", fontSize: 13, fontWeight: 700, width: 24, textAlign: "center", flexShrink: 0 }}>{idx + 1}</span>
                 <span style={{ color: isFirst ? "#ffffff" : "#e2e8f0", fontSize: 13, fontWeight: 600, flex: 1 }}>{player.name}</span>
                 <span style={{ display: "flex", alignItems: "center", gap: 6, color: "#94a3b8", fontSize: 11 }}>
-                  {logoByName[player.teamName] && <img src={logoByName[player.teamName]} alt="" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "cover", flexShrink: 0 }} />}
+                  {logoByName[player.teamName] && <img src={logoByName[player.teamName]} alt="" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "contain", flexShrink: 0 }} />}
                   {player.teamName ?? "—"}
                 </span>
                 <span style={{ color: isFirst ? "#34d399" : "#ffffff", fontSize: 14, fontWeight: 800, minWidth: 28, textAlign: "right" }}>{player.bestPlayerPoints}</span>
