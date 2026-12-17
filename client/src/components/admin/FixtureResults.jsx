@@ -7,6 +7,7 @@ import {
 } from "../../lib/queries"
 import { cn } from "../../lib/utils"
 import { toPng } from "html-to-image"
+import { teamsApi } from "../../lib/api"
 import logoUrl from "../../../images/logo.png"
 
 // ── Generate Full Season ───────────────────────────────────────────────────
@@ -476,7 +477,7 @@ function FixtureCard({ fixture }) {
 }
 
 // ── Export Card ───────────────────────────────────────────────────────────────
-function FixtureExportCard({ round, fixtures, exportRef, visible }) {
+function FixtureExportCard({ round, fixtures, exportRef, visible, logoMap = {} }) {
   return (
     <div
       ref={exportRef}
@@ -523,8 +524,8 @@ function FixtureExportCard({ round, fixtures, exportRef, visible }) {
             {/* Home team */}
             <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, justifyContent: "flex-end" }}>
               <p style={{ color: "#f1f5f9", fontSize: 15, fontWeight: 700, margin: 0 }}>{f.home}</p>
-              {f.homeLogo
-                ? <img src={f.homeLogo} alt="" style={{ width: 32, height: 32, objectFit: "contain", borderRadius: 4 }} />
+              {(logoMap[f.homeTeamId] || f.homeLogo)
+                ? <img src={logoMap[f.homeTeamId] || f.homeLogo} alt="" style={{ width: 32, height: 32, objectFit: "contain", borderRadius: 4 }} />
                 : <div style={{ width: 32, height: 32, borderRadius: 4, background: "rgba(255,255,255,0.06)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     <span style={{ color: "#475569", fontSize: 12, fontWeight: 700 }}>{f.home?.[0]}</span>
                   </div>
@@ -544,8 +545,8 @@ function FixtureExportCard({ round, fixtures, exportRef, visible }) {
 
             {/* Away team */}
             <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1 }}>
-              {f.awayLogo
-                ? <img src={f.awayLogo} alt="" style={{ width: 32, height: 32, objectFit: "contain", borderRadius: 4 }} />
+              {(logoMap[f.awayTeamId] || f.awayLogo)
+                ? <img src={logoMap[f.awayTeamId] || f.awayLogo} alt="" style={{ width: 32, height: 32, objectFit: "contain", borderRadius: 4 }} />
                 : <div style={{ width: 32, height: 32, borderRadius: 4, background: "rgba(255,255,255,0.06)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     <span style={{ color: "#475569", fontSize: 12, fontWeight: 700 }}>{f.away?.[0]}</span>
                   </div>
@@ -601,8 +602,9 @@ export default function FixtureResults() {
   const [exporting, setExporting]         = useState(false)
   const [showExportCard, setShowExportCard] = useState(false)
   const exportRef = useRef(null)
+  const [logoMap, setLogoMap] = useState({})   // { teamId: base64/URL logo }
 
-  const upcoming  = fixtures.filter(f => f.status === "upcoming")
+  const upcoming = fixtures.filter(f => f.status === "upcoming")
   const completed = fixtures.filter(f => f.status === "completed")
 
   // Get unique rounds
@@ -616,9 +618,27 @@ export default function FixtureResults() {
     if (!exportRef.current || activeRound === "all") return
     setShowExportCard(true)
     setExporting(true)
-    await new Promise(r => setTimeout(r, 500))
     try {
+      // Logos aren't included in the fixtures/teams lists (large base64), so
+      // fetch only the teams playing in this round.
+      const teamIds = [...new Set(roundFixtures.flatMap(f => [f.homeTeamId, f.awayTeamId]))].filter(Boolean)
+      const results = await Promise.allSettled(teamIds.map(id => teamsApi.logo(id)))
+      const map = {}
+      results.forEach((r, i) => {
+        if (r.status === "fulfilled" && r.value?.logoUrl) map[teamIds[i]] = r.value.logoUrl
+      })
+      setLogoMap(map)
+
+      // Let React render the logos, then wait for every image to finish loading
+      await new Promise(r => setTimeout(r, 300))
       const el = exportRef.current
+      await Promise.all(
+        [...el.querySelectorAll("img")].map(img =>
+          img.complete ? Promise.resolve() : new Promise(res => { img.onload = img.onerror = res })
+        )
+      )
+      // Warmup call (result discarded) — avoids blank/partial first render
+      await toPng(el, { cacheBust: true, pixelRatio: 2, backgroundColor: "#050810" })
       const dataUrl = await toPng(el, {
         cacheBust: true,
         pixelRatio: 2,
@@ -647,6 +667,7 @@ export default function FixtureResults() {
           fixtures={roundFixtures}
           exportRef={exportRef}
           visible={showExportCard}
+          logoMap={logoMap}
         />
       )}
 
