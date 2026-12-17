@@ -2,6 +2,7 @@ import { useState, useRef } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { Target, Trophy, Crown, Star, Download } from "lucide-react"
 import { toPng } from "html-to-image"
+import { teamsApi } from "../../lib/api"
 import { cn } from "../../lib/utils"
 import { useTopScorers, useTeamLeaguePlayoffs, useFixtures } from "../../lib/queries"
 import { TeamAvatar, TeamLogoIcon } from "../common/TeamLogo"
@@ -77,6 +78,7 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
   const bestPlayerExportRef = useRef(null)
   const [exporting, setExporting] = useState(false)
   const [logoDataUrls, setLogoDataUrls] = useState({}) // teamId → base64 data URL
+  const [logoByName, setLogoByName]     = useState({}) // teamName → base64 data URL
 
   // Pre-fetch a single image as a base64 data URL (bypasses CORS taint in canvas)
   async function fetchAsDataUrl(url) {
@@ -95,41 +97,56 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
     }
   }
 
-  // Pre-load logos for all teams that have one, then capture PNG
-  async function handleExport() {
-    if (!exportRef.current || exporting) return
-    setExporting(true)
-    try {
-      // Build base64 map for all teams with logos
-      const entries = await Promise.all(
-        teams
-          .filter(t => t.logoUrl)
-          .map(async t => [t.id, await fetchAsDataUrl(t.logoUrl)])
+  // Resolve every team's logo to a base64 data URL (by id and by name).
+  // Uses team.logoUrl when the list already has it, otherwise fetches it from
+  // GET /teams/:id/logo (the list endpoints leave logos out — they are large).
+  async function loadTeamLogos() {
+    const entries = await Promise.all(
+      teams.map(async t => {
+        try {
+          let src = t.logoUrl
+          if (!src) {
+            const r = await teamsApi.logo(t.id)
+            src = r?.logoUrl
+          }
+          if (!src) return null
+          const data = src.startsWith("data:") ? src : await fetchAsDataUrl(src)
+          return data ? [t, data] : null
+        } catch { return null }
+      })
+    )
+    const byId = {}, byName = {}
+    for (const e of entries) {
+      if (!e) continue
+      byId[e[0].id] = e[1]
+      byName[e[0].name] = e[1]
+    }
+    setLogoDataUrls(byId)
+    setLogoByName(byName)
+  }
+
+  // Wait for React to paint the logos, make sure every <img> has loaded,
+  // then capture twice (first call is a warmup that avoids blank output).
+  async function captureCard(el) {
+    await new Promise(r => setTimeout(r, 300))
+    await Promise.all(
+      [...el.querySelectorAll("img")].map(img =>
+        img.complete ? Promise.resolve() : new Promise(res => { img.onload = img.onerror = res })
       )
-      const map = Object.fromEntries(entries.filter(([, v]) => v))
-      setLogoDataUrls(map)
-      // Give React one tick to re-render with the data URLs before capturing
-      await new Promise(r => setTimeout(r, 80))
-      const dataUrl = await toPng(exportRef.current, { cacheBust: true, pixelRatio: 2 })
-      const a = document.createElement("a")
-      a.href = dataUrl
-      a.download = "Auction Tour - Points Table.png"
-      a.click()
-    } catch (e) {
-      console.error("Export failed", e)
-    } finally {
-      setExporting(false)
-    }
+    )
+    await toPng(el, { cacheBust: true, pixelRatio: 2 })
+    return toPng(el, { cacheBust: true, pixelRatio: 2 })
   }
 
-  async function handleGoldenBootExport() {
-    if (!goldenBootExportRef.current || exporting) return
+  async function runExport(ref, filename) {
+    if (!ref.current || exporting) return
     setExporting(true)
     try {
-      const dataUrl = await toPng(goldenBootExportRef.current, { cacheBust: true, pixelRatio: 2 })
+      await loadTeamLogos()
+      const dataUrl = await captureCard(ref.current)
       const a = document.createElement("a")
       a.href = dataUrl
-      a.download = "Auction Tour - Golden Boot.png"
+      a.download = filename
       a.click()
     } catch (e) {
       console.error("Export failed", e)
@@ -138,29 +155,32 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
     }
   }
 
-  async function handleBestPlayerExport() {
-    if (!bestPlayerExportRef.current || exporting) return
-    setExporting(true)
-    try {
-      const dataUrl = await toPng(bestPlayerExportRef.current, { cacheBust: true, pixelRatio: 2 })
-      const a = document.createElement("a")
-      a.href = dataUrl
-      a.download = "Auction Tour - Best Players.png"
-      a.click()
-    } catch (e) {
-      console.error("Export failed", e)
-    } finally {
-      setExporting(false)
-    }
-  }
+  const handleExport           = () => runExport(exportRef,           "Auction Tour - Points Table.png")
+  const handleGoldenBootExport = () => runExport(goldenBootExportRef, "Auction Tour - Golden Boot.png")
+  const handleBestPlayerExport = () => runExport(bestPlayerExportRef, "Auction Tour - Best Players.png")
 
-  // Same progressive-unlock rule as UCL fixtures — a round only becomes
-  // browsable once every fixture in every round before it is closed.
+  // Group fixtures by round number; also derive which leg each round belongs to
+  // (leg 1 = first half, leg 2 = return leg).  When the leg column is missing
+  // from older rows we fall back to comparing against the midpoint round.
   const roundsByNumber = fixtures.reduce((acc, f) => {
     (acc[f.round] ??= []).push(f)
     return acc
   }, {})
   const allRoundNumbers = Object.keys(roundsByNumber).map(Number).sort((a, b) => a - b)
+
+  // Determine leg for each round number.  If `leg` is on the fixture rows, use
+  // it directly (majority vote per round).  Otherwise split at the midpoint.
+  const midRound = allRoundNumbers.length > 0
+    ? allRoundNumbers[Math.floor(allRoundNumbers.length / 2) - 1]
+    : 0
+  const roundLeg = {}
+  for (const r of allRoundNumbers) {
+    const sample = roundsByNumber[r][0]
+    roundLeg[r] = sample?.leg != null ? sample.leg : (r <= midRound ? 1 : 2)
+  }
+
+  // Progressive-unlock: a round is browsable once every fixture in every
+  // earlier round is completed.
   const firstIncompleteRound = allRoundNumbers.find(r => roundsByNumber[r].some(f => f.status !== "completed"))
   const unlockedFixtureRounds = firstIncompleteRound != null
     ? allRoundNumbers.filter(r => r <= firstIncompleteRound)
@@ -169,6 +189,13 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
     ? activeFixtureRound
     : (unlockedFixtureRounds[unlockedFixtureRounds.length - 1] ?? 1)
   const visibleFixtures = roundsByNumber[currentFixtureRound] || []
+
+  // Count completed matches for a "X / Y played" indicator
+  const totalFixtures   = fixtures.length
+  const completedCount  = fixtures.filter(f => f.status === "completed").length
+  const firstHalfTotal  = fixtures.filter(f => roundLeg[f.round] === 1).length
+  const firstHalfDone   = fixtures.filter(f => roundLeg[f.round] === 1 && f.status === "completed").length
+  const inReturnLeg     = firstHalfDone === firstHalfTotal && firstHalfTotal > 0
 
   return (
     <div className="card overflow-hidden">
@@ -246,7 +273,10 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
               <div key={scorer.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 4px", borderBottom: "1px solid rgba(255,255,255,0.05)", background: isFirst ? "rgba(52,211,153,0.06)" : "transparent" }}>
                 <span style={{ color: isFirst ? "#fbbf24" : "#64748b", fontSize: 13, fontWeight: 700, width: 24, textAlign: "center", flexShrink: 0 }}>{idx + 1}</span>
                 <span style={{ color: isFirst ? "#ffffff" : "#e2e8f0", fontSize: 13, fontWeight: 600, flex: 1 }}>{scorer.name}</span>
-                <span style={{ color: "#94a3b8", fontSize: 11 }}>{scorer.team ?? "—"}</span>
+                <span style={{ display: "flex", alignItems: "center", gap: 6, color: "#94a3b8", fontSize: 11 }}>
+                  {logoByName[scorer.team] && <img src={logoByName[scorer.team]} alt="" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "cover", flexShrink: 0 }} />}
+                  {scorer.team ?? "—"}
+                </span>
                 <span style={{ color: isFirst ? "#34d399" : "#ffffff", fontSize: 14, fontWeight: 800, minWidth: 28, textAlign: "right" }}>{scorer.goals}</span>
               </div>
             )
@@ -273,7 +303,10 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
               <div key={player.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 4px", borderBottom: "1px solid rgba(255,255,255,0.05)", background: isFirst ? "rgba(52,211,153,0.06)" : "transparent" }}>
                 <span style={{ color: isFirst ? "#34d399" : "#64748b", fontSize: 13, fontWeight: 700, width: 24, textAlign: "center", flexShrink: 0 }}>{idx + 1}</span>
                 <span style={{ color: isFirst ? "#ffffff" : "#e2e8f0", fontSize: 13, fontWeight: 600, flex: 1 }}>{player.name}</span>
-                <span style={{ color: "#94a3b8", fontSize: 11 }}>{player.teamName ?? "—"}</span>
+                <span style={{ display: "flex", alignItems: "center", gap: 6, color: "#94a3b8", fontSize: 11 }}>
+                  {logoByName[player.teamName] && <img src={logoByName[player.teamName]} alt="" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "cover", flexShrink: 0 }} />}
+                  {player.teamName ?? "—"}
+                </span>
                 <span style={{ color: isFirst ? "#34d399" : "#ffffff", fontSize: 14, fontWeight: 800, minWidth: 28, textAlign: "right" }}>{player.bestPlayerPoints}</span>
               </div>
             )
@@ -354,15 +387,40 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
           </div>
         ) : (
           <>
-            <div className="flex gap-1.5 px-5 py-3 overflow-x-auto border-b border-surface-border/60">
-              {unlockedFixtureRounds.map(r => (
-                <button key={r} onClick={() => setActiveFixtureRound(r)}
-                  className={cn("px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors",
-                    r === currentFixtureRound ? "bg-accent text-white" : "bg-pitch-800 text-slate-500 hover:text-white"
-                  )}>
-                  Round {r}
-                </button>
-              ))}
+            <div className="flex flex-col gap-0 border-b border-surface-border/60">
+              {/* Phase headers + round buttons */}
+              {[1, 2].map(legNum => {
+                const legRounds = unlockedFixtureRounds.filter(r => roundLeg[r] === legNum)
+                if (legRounds.length === 0) return null
+                const legDone = legRounds.every(r => roundsByNumber[r].every(f => f.status === "completed"))
+                return (
+                  <div key={legNum}>
+                    <div className="flex items-center gap-2 px-5 pt-2.5 pb-1">
+                      <span className={cn(
+                        "text-[10px] font-bold uppercase tracking-wider",
+                        legNum === 2 ? "text-amber-400/80" : "text-slate-500"
+                      )}>
+                        {legNum === 1 ? "First Half" : "⟳ Return Leg"}
+                      </span>
+                      {legDone && legNum === 1 && (
+                        <span className="text-[9px] text-emerald-400/70 font-semibold tracking-wide">✓ Done</span>
+                      )}
+                    </div>
+                    <div className="flex gap-1.5 px-5 pb-2.5 overflow-x-auto">
+                      {legRounds.map(r => (
+                        <button key={r} onClick={() => setActiveFixtureRound(r)}
+                          className={cn("px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors",
+                            r === currentFixtureRound
+                              ? legNum === 2 ? "bg-amber-500/80 text-white" : "bg-accent text-white"
+                              : "bg-pitch-800 text-slate-500 hover:text-white"
+                          )}>
+                          Round {r}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
             <div>
               {visibleFixtures.map(f => {
@@ -530,8 +588,17 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
         </div>
       )}
       {view === "table" && teams.length >= 4 && (
-        <div className="px-5 py-3 border-t border-surface-border/60 flex items-center gap-4 text-xs text-slate-500">
+        <div className="px-5 py-3 border-t border-surface-border/60 flex items-center justify-between gap-4 flex-wrap text-xs text-slate-500">
           <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-400/60" /> Top 5 qualify for Playoffs</span>
+          {totalFixtures > 0 && (
+            <span className={cn(
+              "flex items-center gap-1.5 font-medium",
+              inReturnLeg ? "text-amber-400/80" : "text-slate-500"
+            )}>
+              {inReturnLeg ? "⟳ Return Leg · " : ""}
+              {completedCount}/{totalFixtures} matches played
+            </span>
+          )}
         </div>
       )}
 
