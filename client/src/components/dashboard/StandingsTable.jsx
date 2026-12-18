@@ -12,6 +12,26 @@ import { useRankChanges } from "../../hooks/useRankChanges"
 import { getAvatarById } from "../../lib/avatars"
 import teamLeagueTrophy from "../../../images/Team League.png"
 import goldenBoot from "../../../images/Golden Boot.png"
+import appLogo from "../../../images/logo.png"
+
+// ── Export branding (edit these to rebrand the exported images) ───────────────
+const BRAND_NAME = "Fluxion Arena League"
+const BRAND_SITE = "fluxionarena.com"
+
+const TABLE_COLS = "44px 1fr 34px 34px 34px 34px 44px 44px 50px 64px"
+const BOOT_COLS  = "44px 1fr 150px 64px"
+const RANK_TONES = [
+  { color: "#34d399", bg: "linear-gradient(90deg, rgba(16,185,129,0.20), rgba(16,185,129,0.04))" },
+  { color: "#60a5fa", bg: "linear-gradient(90deg, rgba(59,130,246,0.20), rgba(59,130,246,0.04))" },
+  { color: "#fbbf24", bg: "linear-gradient(90deg, rgba(245,158,11,0.20), rgba(245,158,11,0.04))" },
+  { color: "#a78bfa", bg: "linear-gradient(90deg, rgba(139,92,246,0.20), rgba(139,92,246,0.04))" },
+  { color: "#22d3ee", bg: "linear-gradient(90deg, rgba(6,182,212,0.20), rgba(6,182,212,0.04))" },
+]
+const MEDAL_TONES = [
+  { color: "#f59e0b", bg: "linear-gradient(90deg, rgba(245,158,11,0.16), rgba(245,158,11,0.03))" },
+  { color: "#cbd5e1", bg: "linear-gradient(90deg, rgba(148,163,184,0.12), rgba(148,163,184,0.02))" },
+  { color: "#d97706", bg: "linear-gradient(90deg, rgba(217,119,6,0.16), rgba(217,119,6,0.03))" },
+]
 
 // One playoff match card — shows both teams, the score once played, and
 // highlights the winner in green. `label` is the match name shown above it.
@@ -79,6 +99,8 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
   const [exporting, setExporting] = useState(false)
   const [logoDataUrls, setLogoDataUrls] = useState({}) // teamId → base64 data URL
   const [activeExport, setActiveExport] = useState(null) // "table" | "boot" | "best" | null — card is shown on-screen while captured (like Fixtures export)
+  const [scorerAvatars, setScorerAvatars] = useState({}) // playerId → base64 avatar
+  const exportDate = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
   const [logoByName, setLogoByName]     = useState({}) // teamName → base64 data URL
 
   // Pre-fetch a single image as a base64 data URL (bypasses CORS taint in canvas)
@@ -148,6 +170,13 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
     setActiveExport(key)
     try {
       await loadTeamLogos()
+      if (key === "boot") {
+        const av = await Promise.all(scorers.slice(0, 10).map(async sc => {
+          const src = sc.avatarUrl || getAvatarById(sc.avatarId)?.thumb
+          return [sc.id, src ? await fetchAsDataUrl(src) : null]
+        }))
+        setScorerAvatars(Object.fromEntries(av.filter(([, v]) => v)))
+      }
       const dataUrl = await captureCard(ref.current)
       const a = document.createElement("a")
       a.href = dataUrl
@@ -206,88 +235,150 @@ export default function StandingsTable({ teams, players, onPlayerClick, view: co
   return (
     <div className="card overflow-hidden">
       {/* Hidden export card — Points Table */}
-      <div style={{ position: "fixed", top: 0, left: activeExport === "table" ? 0 : -9999, width: 520, zIndex: activeExport === "table" ? 9999 : -1, opacity: activeExport === "table" ? 1 : 0, pointerEvents: "none" }}>
-        <div ref={exportRef} style={{ background: "#0f1923", padding: 24, fontFamily: "sans-serif", borderRadius: 12 }}>
-          <div style={{ borderBottom: "1px solid rgba(255,255,255,0.1)", paddingBottom: 14, marginBottom: 16, display: "flex", alignItems: "center", gap: 12 }}>
-            <img src={teamLeagueTrophy} alt="Trophy" style={{ width: 40, height: 40, objectFit: "contain", flexShrink: 0 }} />
-            <div>
-              <p style={{ color: "#64748b", fontSize: 11, textTransform: "uppercase", letterSpacing: 2, margin: "0 0 4px" }}>
-                Pes Park · Auction Tour
-              </p>
-              <p style={{ color: "#ffffff", fontSize: 20, fontWeight: 800, margin: 0 }}>Points Table</p>
+      <div style={{ position: "fixed", top: 0, left: activeExport === "table" ? 0 : -9999, width: 700, zIndex: activeExport === "table" ? 9999 : -1, opacity: activeExport === "table" ? 1 : 0, pointerEvents: "none" }}>
+        <div ref={exportRef} style={{ width: 700, background: "linear-gradient(180deg,#0b1428 0%,#080d1c 100%)", fontFamily: "Inter, system-ui, sans-serif", borderRadius: 24, overflow: "hidden", border: "1px solid rgba(255,255,255,0.06)" }}>
+          {/* Header */}
+          <div style={{ display: "flex", alignItems: "center", gap: 20, padding: "28px 29px 26px", background: "linear-gradient(135deg,#0d2040 0%,#0a1224 60%,#080d1c 100%)", borderBottom: "2px solid rgba(59,130,246,0.25)" }}>
+            <img src={appLogo} alt="" style={{ width: 54, height: 54, borderRadius: 14, objectFit: "cover", flexShrink: 0 }} />
+            <div style={{ flex: 1 }}>
+              <p style={{ color: "#64748b", fontSize: 11, fontWeight: 600, letterSpacing: 5, textTransform: "uppercase", margin: "0 0 6px" }}>{BRAND_NAME}</p>
+              <p style={{ color: "#ffffff", fontSize: 30, fontWeight: 800, letterSpacing: -0.5, textTransform: "uppercase", margin: "0 0 6px", lineHeight: 1 }}>Auction Tour</p>
+              <p style={{ color: "#60a5fa", fontSize: 12, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", margin: 0 }}>Season Standings</p>
             </div>
+            <span style={{ color: "#64748b", fontSize: 12, alignSelf: "flex-start", marginTop: 6 }}>{exportDate}</span>
           </div>
-          {/* Table header */}
-          <div style={{ display: "grid", gridTemplateColumns: "28px 1fr 28px 28px 28px 28px 28px 28px 28px 36px", gap: 4, padding: "0 4px 8px", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+
+          {/* Column header */}
+          <div style={{ display: "grid", gridTemplateColumns: TABLE_COLS, alignItems: "center", padding: "0 20px", height: 36, background: "rgba(255,255,255,0.02)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
             {["#", "Team", "P", "W", "D", "L", "GF", "GA", "GD", "Pts"].map(h => (
-              <span key={h} style={{ color: h === "Pts" ? "#f5a623" : "#64748b", fontSize: 10, fontWeight: 700, textAlign: h === "Team" ? "left" : "center", textTransform: "uppercase", letterSpacing: 1 }}>{h}</span>
+              <span key={h} style={{ color: h === "Pts" ? "#a78bfa" : "#475569", fontSize: 11, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", textAlign: h === "Team" ? "left" : "center" }}>{h}</span>
             ))}
           </div>
+
           {/* Rows */}
           {teams.map((team, i) => {
-            const isFirst = Number(team.position) === 1
+            const tone = RANK_TONES[i]
             const logoSrc = logoDataUrls[team.id] || null
+            const gd = Number(team.gd)
             return (
               <div key={team.id} style={{
-                display: "grid",
-                gridTemplateColumns: "28px 1fr 28px 28px 28px 28px 28px 28px 28px 36px",
-                gap: 4,
-                padding: "9px 4px",
-                borderBottom: "1px solid rgba(255,255,255,0.05)",
-                background: isFirst ? "rgba(245,166,35,0.06)" : "transparent",
-                alignItems: "center",
+                display: "grid", gridTemplateColumns: TABLE_COLS, alignItems: "center",
+                padding: "0 20px", height: 55,
+                background: tone ? tone.bg : "transparent",
+                borderBottom: "1px solid rgba(255,255,255,0.04)",
               }}>
-                <span style={{ color: i < 5 ? "#34d399" : "#64748b", fontSize: 12, fontWeight: 600, textAlign: "center" }}>{team.position}</span>
-                <div style={{ display: "flex", alignItems: "center", gap: 7, overflow: "hidden" }}>
-                  {logoSrc ? (
-                    <img src={logoSrc} alt="" style={{ width: 22, height: 22, borderRadius: 4, objectFit: "contain", flexShrink: 0 }} />
+                <div style={{ display: "flex", justifyContent: "center" }}>
+                  {tone ? (
+                    <span style={{ width: 22, height: 22, borderRadius: 6, border: `1px solid ${tone.color}`, background: "rgba(255,255,255,0.03)", color: tone.color, fontSize: 12, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{team.position}</span>
                   ) : (
-                    <div style={{ width: 22, height: 22, borderRadius: 4, background: "rgba(255,255,255,0.08)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                      <span style={{ color: "#64748b", fontSize: 9, fontWeight: 700 }}>{team.name?.slice(0, 2).toUpperCase()}</span>
+                    <span style={{ color: "#475569", fontSize: 13, fontWeight: 600 }}>{team.position}</span>
+                  )}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, overflow: "hidden", paddingLeft: 4 }}>
+                  {logoSrc ? (
+                    <img src={logoSrc} alt="" style={{ width: 32, height: 32, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: `2px solid ${tone ? tone.color + "55" : "rgba(255,255,255,0.1)"}` }} />
+                  ) : (
+                    <div style={{ width: 32, height: 32, borderRadius: "50%", background: "rgba(255,255,255,0.08)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                      <span style={{ color: "#64748b", fontSize: 10, fontWeight: 700 }}>{team.name?.slice(0, 2).toUpperCase()}</span>
                     </div>
                   )}
-                  <span style={{ color: isFirst ? "#f5a623" : "#e2e8f0", fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{team.name}</span>
+                  <span style={{ color: tone ? "#ffffff" : "#94a3b8", fontSize: 15, fontWeight: tone ? 800 : 500, textTransform: "uppercase", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{team.name}</span>
                 </div>
-                <span style={{ color: "#94a3b8", fontSize: 12, textAlign: "center" }}>{team.played}</span>
-                <span style={{ color: "#94a3b8", fontSize: 12, textAlign: "center" }}>{team.won}</span>
-                <span style={{ color: "#94a3b8", fontSize: 12, textAlign: "center" }}>{team.drawn}</span>
-                <span style={{ color: "#94a3b8", fontSize: 12, textAlign: "center" }}>{team.lost}</span>
-                <span style={{ color: "#94a3b8", fontSize: 12, textAlign: "center" }}>{team.gf}</span>
-                <span style={{ color: "#94a3b8", fontSize: 12, textAlign: "center" }}>{team.ga}</span>
-                <span style={{ color: team.gd > 0 ? "#34d399" : team.gd < 0 ? "#f87171" : "#94a3b8", fontSize: 12, textAlign: "center" }}>{team.gd > 0 ? `+${team.gd}` : team.gd}</span>
-                <span style={{ color: isFirst ? "#f5a623" : "#ffffff", fontSize: 13, fontWeight: 800, textAlign: "center" }}>{team.points}</span>
+                <span style={{ color: "#64748b", fontSize: 14, textAlign: "center" }}>{team.played}</span>
+                <span style={{ color: "#34d399", fontSize: 14, fontWeight: 700, textAlign: "center" }}>{team.won}</span>
+                <span style={{ color: "#64748b", fontSize: 14, textAlign: "center" }}>{team.drawn}</span>
+                <span style={{ color: "#fb7185", fontSize: 14, fontWeight: 700, textAlign: "center" }}>{team.lost}</span>
+                <span style={{ color: "#64748b", fontSize: 14, textAlign: "center" }}>{team.gf}</span>
+                <span style={{ color: "#64748b", fontSize: 14, textAlign: "center" }}>{team.ga}</span>
+                <span style={{ color: gd > 0 ? "#34d399" : gd < 0 ? "#fb7185" : "#64748b", fontSize: 14, fontWeight: 700, textAlign: "center" }}>{gd > 0 ? `+${gd}` : gd}</span>
+                <div style={{ display: "flex", justifyContent: "center" }}>
+                  <span style={{ minWidth: 36, height: 30, padding: "0 6px", borderRadius: 8, border: `1px solid ${tone ? tone.color + "66" : "rgba(255,255,255,0.08)"}`, background: tone ? tone.color + "22" : "rgba(255,255,255,0.04)", color: tone ? tone.color : "#ffffff", fontSize: 16, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{team.points}</span>
+                </div>
               </div>
             )
           })}
-          <p style={{ color: "#1e3a5f", fontSize: 10, textAlign: "center", marginTop: 14, marginBottom: 0 }}>pespark.in</p>
+
+          {/* Footer */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 29px", height: 44, background: "rgba(0,0,0,0.35)", borderTop: "2px solid rgba(59,130,246,0.2)" }}>
+            <span style={{ color: "#334155", fontSize: 12 }}>{BRAND_SITE}</span>
+            <div style={{ display: "flex", gap: 8 }}>
+              {["#34d399", "#60a5fa", "#fbbf24"].map(c => <span key={c} style={{ width: 7, height: 7, borderRadius: "50%", background: c }} />)}
+            </div>
+          </div>
         </div>
       </div>
 
       {/* Hidden export card — Golden Boot */}
-      <div style={{ position: "fixed", top: 0, left: activeExport === "boot" ? 0 : -9999, width: 480, zIndex: activeExport === "boot" ? 9999 : -1, opacity: activeExport === "boot" ? 1 : 0, pointerEvents: "none" }}>
-        <div ref={goldenBootExportRef} style={{ background: "#0f1923", padding: 24, fontFamily: "sans-serif", borderRadius: 12 }}>
-          <div style={{ borderBottom: "1px solid rgba(255,255,255,0.1)", paddingBottom: 14, marginBottom: 16, display: "flex", alignItems: "center", gap: 12 }}>
-            <img src={goldenBoot} alt="Golden Boot" style={{ width: 40, height: 40, objectFit: "contain", flexShrink: 0 }} />
-            <div>
-              <p style={{ color: "#64748b", fontSize: 11, textTransform: "uppercase", letterSpacing: 2, margin: "0 0 4px" }}>Pes Park · Auction Tour</p>
-              <p style={{ color: "#ffffff", fontSize: 20, fontWeight: 800, margin: 0 }}>Golden Boot</p>
+      <div style={{ position: "fixed", top: 0, left: activeExport === "boot" ? 0 : -9999, width: 560, zIndex: activeExport === "boot" ? 9999 : -1, opacity: activeExport === "boot" ? 1 : 0, pointerEvents: "none" }}>
+        <div ref={goldenBootExportRef} style={{ width: 560, background: "linear-gradient(180deg,#0b1428 0%,#080d1c 100%)", fontFamily: "Inter, system-ui, sans-serif", borderRadius: 24, overflow: "hidden", border: "1px solid rgba(255,255,255,0.06)" }}>
+          {/* Header */}
+          <div style={{ display: "flex", alignItems: "center", gap: 20, padding: "28px 29px 26px", background: "linear-gradient(135deg,#1f1706 0%,#0e1222 55%,#080d1c 100%)", borderBottom: "2px solid rgba(245,158,11,0.3)" }}>
+            <img src={appLogo} alt="" style={{ width: 54, height: 54, borderRadius: 14, objectFit: "cover", flexShrink: 0 }} />
+            <div style={{ flex: 1 }}>
+              <p style={{ color: "#64748b", fontSize: 11, fontWeight: 600, letterSpacing: 5, textTransform: "uppercase", margin: "0 0 6px" }}>{BRAND_NAME}</p>
+              <p style={{ color: "#ffffff", fontSize: 30, fontWeight: 800, letterSpacing: -0.5, textTransform: "uppercase", margin: "0 0 6px", lineHeight: 1 }}>Golden Boot</p>
+              <p style={{ color: "#f59e0b", fontSize: 12, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", margin: 0 }}>Auction Tour · Top Scorers</p>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+              <img src={goldenBoot} alt="" style={{ width: 56, height: 56, objectFit: "contain" }} />
+              <span style={{ color: "#64748b", fontSize: 12 }}>{exportDate}</span>
             </div>
           </div>
+
+          {/* Column header */}
+          <div style={{ display: "grid", gridTemplateColumns: BOOT_COLS, alignItems: "center", padding: "0 20px", height: 36, background: "rgba(255,255,255,0.02)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+            {["#", "Player", "Team", "Goals"].map(h => (
+              <span key={h} style={{ color: h === "Goals" ? "#f59e0b" : "#475569", fontSize: 11, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", textAlign: h === "Goals" ? "center" : "left" }}>{h}</span>
+            ))}
+          </div>
+
+          {/* Rows */}
           {scorers.slice(0, 10).map((scorer, idx) => {
-            const isFirst = idx === 0
+            const medal = MEDAL_TONES[idx]
+            const avatar = scorerAvatars[scorer.id]
+            const teamLogo = logoByName[scorer.team]
             return (
-              <div key={scorer.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 4px", borderBottom: "1px solid rgba(255,255,255,0.05)", background: isFirst ? "rgba(52,211,153,0.06)" : "transparent" }}>
-                <span style={{ color: isFirst ? "#fbbf24" : "#64748b", fontSize: 13, fontWeight: 700, width: 24, textAlign: "center", flexShrink: 0 }}>{idx + 1}</span>
-                <span style={{ color: isFirst ? "#ffffff" : "#e2e8f0", fontSize: 13, fontWeight: 600, flex: 1 }}>{scorer.name}</span>
-                <span style={{ display: "flex", alignItems: "center", gap: 6, color: "#94a3b8", fontSize: 11 }}>
-                  {logoByName[scorer.team] && <img src={logoByName[scorer.team]} alt="" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "contain", flexShrink: 0 }} />}
-                  {scorer.team ?? "—"}
-                </span>
-                <span style={{ color: isFirst ? "#34d399" : "#ffffff", fontSize: 14, fontWeight: 800, minWidth: 28, textAlign: "right" }}>{scorer.goals}</span>
+              <div key={scorer.id} style={{
+                display: "grid", gridTemplateColumns: BOOT_COLS, alignItems: "center",
+                padding: "0 20px", height: idx < 3 ? 55 : 54,
+                background: medal ? medal.bg : "transparent",
+                borderBottom: "1px solid rgba(255,255,255,0.04)",
+              }}>
+                <div style={{ display: "flex", justifyContent: "flex-start", paddingLeft: 4 }}>
+                  {medal ? (
+                    <span style={{ width: 24, height: 24, borderRadius: "50%", background: medal.color, color: "#0b1020", fontSize: 12, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 0 0 3px ${medal.color}33` }}>{idx + 1}</span>
+                  ) : (
+                    <span style={{ color: "#475569", fontSize: 14, fontWeight: 600 }}>{idx + 1}</span>
+                  )}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 14, overflow: "hidden" }}>
+                  {avatar ? (
+                    <img src={avatar} alt="" style={{ width: 40, height: 40, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: `2px solid ${medal ? medal.color + "88" : "rgba(255,255,255,0.12)"}` }} />
+                  ) : (
+                    <div style={{ width: 40, height: 40, borderRadius: "50%", background: "#1e3a6e", border: `2px solid ${medal ? medal.color + "88" : "rgba(255,255,255,0.12)"}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                      <span style={{ color: "#dbeafe", fontSize: 16, fontWeight: 800 }}>{scorer.name?.[0]?.toUpperCase()}</span>
+                    </div>
+                  )}
+                  <span style={{ color: medal ? "#ffffff" : "#cbd5e1", fontSize: 15, fontWeight: medal ? 800 : 500, textTransform: "uppercase", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{scorer.name}</span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, overflow: "hidden" }}>
+                  {teamLogo && <img src={teamLogo} alt="" style={{ width: 26, height: 26, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />}
+                  <span style={{ color: "#64748b", fontSize: 12, fontWeight: 500, textTransform: "uppercase", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{scorer.team ?? "—"}</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "center" }}>
+                  <span style={{ minWidth: 40, height: idx === 0 ? 34 : 30, padding: "0 8px", borderRadius: 9, border: `1px solid ${medal ? medal.color + "77" : "rgba(255,255,255,0.08)"}`, background: medal ? medal.color + "1f" : "rgba(255,255,255,0.04)", color: medal ? medal.color : "#ffffff", fontSize: idx === 0 ? 20 : 17, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{scorer.goals}</span>
+                </div>
               </div>
             )
           })}
-          <p style={{ color: "#1e3a5f", fontSize: 10, textAlign: "center", marginTop: 14, marginBottom: 0 }}>pespark.in</p>
+
+          {/* Footer */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 29px", height: 44, background: "rgba(0,0,0,0.35)", borderTop: "2px solid rgba(245,158,11,0.2)" }}>
+            <span style={{ color: "#334155", fontSize: 12 }}>{BRAND_SITE}</span>
+            <div style={{ display: "flex", gap: 8 }}>
+              {["#f59e0b", "#94a3b8", "#f97316"].map(c => <span key={c} style={{ width: 7, height: 7, borderRadius: "50%", background: c }} />)}
+            </div>
+          </div>
         </div>
       </div>
 
