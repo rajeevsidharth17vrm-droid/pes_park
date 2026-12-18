@@ -15,8 +15,8 @@ import goldenBoot from "../../../images/Golden Boot.png"
 import appLogo from "../../../images/logo.png"
 
 // ── Export branding (edit these to rebrand the exported images) ───────────────
-const BRAND_NAME = "Fluxion Arena League"
-const BRAND_SITE = "fluxionarena.com"
+const BRAND_NAME = "Pes Park"
+const BRAND_SITE = "pespark.in"
 
 const TABLE_COLS = "44px 1fr 34px 34px 34px 34px 44px 44px 50px 64px"
 const BOOT_COLS  = "44px 1fr 150px 64px"
